@@ -30,6 +30,7 @@ import androidx.media.MediaBrowserServiceCompat
 import androidx.media.utils.MediaConstants
 import com.audiobookshelf.app.BuildConfig
 import com.audiobookshelf.app.R
+import com.audiobookshelf.app.ShortcutHelper
 import com.audiobookshelf.app.data.*
 import com.audiobookshelf.app.data.DeviceInfo
 import com.audiobookshelf.app.device.DeviceManager
@@ -732,6 +733,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     DeviceManager.setLastPlaybackSession(
             playbackSession
     ) // Save playback session to use when app is closed
+    ShortcutHelper.publishResume(ctx, playbackSession.displayTitle)
 
     metadataArtJob?.cancel()
     metadataArtJob =

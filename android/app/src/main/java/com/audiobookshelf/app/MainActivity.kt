@@ -15,20 +15,18 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.webkit.WebView
 import androidx.core.app.ActivityCompat
-import androidx.core.content.pm.ShortcutInfoCompat
-import androidx.core.content.pm.ShortcutManagerCompat
-import androidx.core.graphics.drawable.IconCompat
 import androidx.core.view.updateLayoutParams
 import com.anggrayudi.storage.SimpleStorage
 import com.anggrayudi.storage.SimpleStorageHelper
 import com.audiobookshelf.app.managers.DbManager
-import com.audiobookshelf.app.player.PlaybackControlRequest
 import com.audiobookshelf.app.player.PlayerNotificationService
 import com.audiobookshelf.app.plugins.AbsAudioPlayer
 import com.audiobookshelf.app.plugins.AbsDatabase
 import com.audiobookshelf.app.plugins.AbsDownloader
 import com.audiobookshelf.app.plugins.AbsFileSystem
 import com.audiobookshelf.app.plugins.AbsLogger
+import com.audiobookshelf.app.plugins.AbsShortcuts
+import com.audiobookshelf.app.device.DeviceManager
 import com.getcapacitor.BridgeActivity
 
 
@@ -55,6 +53,7 @@ class MainActivity : BridgeActivity() {
     registerPlugin(AbsFileSystem::class.java)
     registerPlugin(AbsDatabase::class.java)
     registerPlugin(AbsLogger::class.java)
+    registerPlugin(AbsShortcuts::class.java)
 
     super.onCreate(savedInstanceState)
     Log.d(tag, "onCreate")
@@ -107,20 +106,9 @@ class MainActivity : BridgeActivity() {
 
   // Long-press launcher shortcut that resumes the last book without opening the app
   private fun publishResumeShortcut() {
-    try {
-      val intent = Intent(this, PlaybackControlActivity::class.java)
-        .setAction(PlaybackControlRequest.ACTION_PLAY)
-      val shortcut = ShortcutInfoCompat.Builder(this, "resume_last")
-        .setShortLabel(getString(R.string.shortcut_resume_short))
-        .setLongLabel(getString(R.string.shortcut_resume_long))
-        .setIcon(IconCompat.createWithResource(this, R.drawable.shortcut_resume))
-        .setIntent(intent)
-        .build()
-      ShortcutManagerCompat.pushDynamicShortcut(this, shortcut)
-    } catch (e: Exception) {
-      Log.e(tag, "Could not publish resume shortcut: ${e.message}")
-    }
+    ShortcutHelper.publishResume(this, DeviceManager.deviceData.lastPlaybackSession?.displayTitle)
   }
+
 
   private fun requestNeededPermissions() {
     val needed = mutableListOf<String>()
