@@ -129,6 +129,7 @@
 import { Capacitor } from '@capacitor/core'
 import { VolumeButtons } from '@capacitor-community/volume-buttons'
 import { KeepAwake } from '@capacitor-community/keep-awake'
+import { AbsShortcuts } from '@/plugins/capacitor'
 
 export default {
   data() {
@@ -165,6 +166,7 @@ export default {
           this.comicHasMetadata = false
           this.registerListeners()
           this.hideToolbar()
+          this.publishContinueReadingShortcut()
         } else {
           this.unregisterListeners()
           this.$showHideStatusBar(true)
@@ -473,6 +475,13 @@ export default {
       } catch (error) {
         console.error('Failed to load ereader settings', error)
       }
+    },
+    // Point the "Continue reading" launcher shortcut at this book (main ebook only)
+    publishContinueReadingShortcut() {
+      if (this.isIos || !this.selectedLibraryItem?.id || this.$store.state.ereaderFileId) return
+      AbsShortcuts.setContinueReading({ libraryItemId: this.selectedLibraryItem.id, title: this.title }).catch((error) => {
+        console.error('Failed to set continue reading shortcut', error)
+      })
     },
     async initWatchVolume() {
       if (this.isInittingWatchVolume || !this.isEpub) return

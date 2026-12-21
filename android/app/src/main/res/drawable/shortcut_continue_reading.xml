@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher shortcut icon: open book on a round background -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#FF232323"
+        android:pathData="M24,0A24,24 0,1 1,24 48A24,24 0,1 1,24 0Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,15C15.5,14 20,14.5 23,16.5L23,34C20,32 15.5,31.5 12,32.5ZM36,15C32.5,14 28,14.5 25,16.5L25,34C28,32 32.5,31.5 36,32.5Z" />
+</vector>

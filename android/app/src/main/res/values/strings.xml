@@ -9,6 +9,9 @@
     <string name="resuming_playback">Resuming playback…</string>
     <string name="shortcut_resume_short">Resume</string>
     <string name="shortcut_resume_long">Resume last book</string>
+    <string name="shortcut_resume_long_title">Resume %1$s</string>
+    <string name="shortcut_continue_reading_short">Continue reading</string>
+    <string name="shortcut_continue_reading_long_title">Read %1$s</string>
     <string name="action_jump_forward">Jump Forward</string>
     <string name="action_jump_backward">Jump Backward</string>
     <string name="action_skip_forward">Skip Forward</string>
