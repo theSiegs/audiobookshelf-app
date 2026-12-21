@@ -35,6 +35,8 @@ class MediaSessionCallback(var playerNotificationService:PlayerNotificationServi
 
   override fun onPlay() {
     Log.d(tag, "ON PLAY MEDIA SESSION COMPAT")
+    // Play from a controller (Bluetooth AVRCP, watch, system media controls) with nothing loaded
+    if (playerNotificationService.resumeLastSessionIfIdle()) return
     playerNotificationService.play()
   }
 
@@ -165,21 +167,7 @@ class MediaSessionCallback(var playerNotificationService:PlayerNotificationServi
         when (keyEvent.keyCode) {
           KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
             Log.d(tag, "handleCallMediaButton: Media Play/Pause")
-
-            // TODO: Play/pause event sent from widget when app is closed. Currently the service gets destroyed before anything can happen
-//            if (playerNotificationService.currentPlaybackSession == null && DeviceManager.deviceData.lastPlaybackSession != null) {
-//              Log.i(tag, "No playback session but had one in the db")
-//
-//              val connectionConfig = DeviceManager.deviceData.serverConnectionConfigs.find { it.id == DeviceManager.deviceData.lastPlaybackSession?.serverConnectionConfigId }
-//              connectionConfig?.let {
-//                Log.i(tag, "Setting playback session from db $it")
-//                DeviceManager.serverConnectionConfig = it
-//
-//                playerNotificationService.currentPlaybackSession = DeviceManager.deviceData.lastPlaybackSession
-//                playerNotificationService.startNewPlaybackSession()
-//                return true
-//              }
-//            }
+            if (playerNotificationService.resumeLastSessionIfIdle()) return true
 
             if (playerNotificationService.mPlayer.isPlaying) {
               if (0 == mediaButtonClickCount) playerNotificationService.pause()
@@ -207,6 +195,7 @@ class MediaSessionCallback(var playerNotificationService:PlayerNotificationServi
         when (keyEvent.keyCode) {
           KeyEvent.KEYCODE_HEADSETHOOK -> {
             Log.d(tag, "handleCallMediaButton: Headset Hook")
+            if (playerNotificationService.resumeLastSessionIfIdle()) return true
             if (0 == mediaButtonClickCount) {
               if (playerNotificationService.mPlayer.isPlaying)
                 playerNotificationService.pause()
@@ -217,6 +206,7 @@ class MediaSessionCallback(var playerNotificationService:PlayerNotificationServi
           }
           KeyEvent.KEYCODE_MEDIA_PLAY -> {
             Log.d(tag, "handleCallMediaButton: Media Play")
+            if (playerNotificationService.resumeLastSessionIfIdle()) return true
             if (0 == mediaButtonClickCount) {
               playerNotificationService.play()
             }
