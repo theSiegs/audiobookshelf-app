@@ -39,6 +39,9 @@ android {
     versionCode 121
     versionName "0.14.2-beta"
     testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+    // Apps allowed to browse the library without the user approving them in Settings:
+    // "package:signingCertSha256,..." (see MediaBrowserAccess). Empty by default.
+    buildConfigField "String", "TRUSTED_MEDIA_BROWSERS", "\"${project.findProperty('trustedMediaBrowsers') ?: ''}\""
     manifestPlaceholders = [
       "appAuthRedirectScheme": "com.audiobookshelf.app"
     ]
@@ -128,6 +131,8 @@ dependencies {
 
   // Jackson for JSON
   implementation 'com.fasterxml.jackson.module:jackson-module-kotlin:2.12.2'
+
+  testImplementation "junit:junit:$junit_version"
 }
 
 apply from: 'capacitor.build.gradle'
