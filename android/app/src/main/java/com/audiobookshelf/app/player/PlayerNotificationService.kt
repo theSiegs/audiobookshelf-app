@@ -61,6 +61,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import com.bumptech.glide.Glide
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -74,6 +76,19 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
   companion object {
     const val ACTION_RESUME_LAST = "com.audiobookshelf.app.player.RESUME_LAST"
+    const val ACTION_PLAY_FROM_SEARCH = "com.audiobookshelf.app.player.PLAY_FROM_SEARCH"
+    private const val EXTRA_SEARCH_QUERY = "query"
+    private const val EXTRA_SEARCH_TITLE = "title"
+
+    /** Starts the service in the foreground to play the best match for a search (voice) query. */
+    fun startPlayFromSearch(context: Context, query: String?, title: String?) {
+      val intent =
+              Intent(context, PlayerNotificationService::class.java)
+                      .setAction(ACTION_PLAY_FROM_SEARCH)
+                      .putExtra(EXTRA_SEARCH_QUERY, query)
+                      .putExtra(EXTRA_SEARCH_TITLE, title)
+      ContextCompat.startForegroundService(context, intent)
+    }
 
     var isStarted = false
     var isClosed = false
@@ -191,6 +206,11 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
         // Sent with startService, only while the service runs
         if (currentPlaybackSession != null) pause()
       }
+      ACTION_PLAY_FROM_SEARCH ->
+              handlePlayFromSearch(
+                      intent.getStringExtra(EXTRA_SEARCH_TITLE)?.takeIf { it.isNotBlank() }
+                              ?: intent.getStringExtra(EXTRA_SEARCH_QUERY)
+              )
     }
 
     return START_STICKY
@@ -212,6 +232,66 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     playItemNatively(libraryItemId, episodeId) { played ->
       if (!played && currentPlaybackSession == null) cancelResumeLast()
     }
+  }
+
+  /**
+   * Plays the best match for a search query from a cold start: the library is searched on the
+   * current server (and in downloads) first. An empty query, or no match, resumes the last
+   * played item rather than the first library item.
+   */
+  private fun handlePlayFromSearch(query: String?) {
+    startPlaceholderForeground(DeviceManager.deviceData.lastPlaybackSession?.displayTitle)
+    val cleanQuery = SearchMatcher.cleanQuery(query)
+    val resumeInstead = {
+      if (currentPlaybackSession != null) play() else handleResumeLast()
+    }
+    if (cleanQuery.isEmpty()) {
+      resumeInstead()
+      return
+    }
+
+    metadataScope.launch {
+      val match = withTimeoutOrNull(15000L) { findSearchMatch(cleanQuery) }
+      if (match == null) {
+        Log.i(tag, "handlePlayFromSearch: No match for \"$cleanQuery\", resuming the last item")
+        resumeInstead()
+        return@launch
+      }
+      Log.i(tag, "handlePlayFromSearch: \"$cleanQuery\" matched \"${match.title}\"")
+      playItemNatively(match.id, match.episodeId) { played -> if (!played) resumeInstead() }
+    }
+  }
+
+  // Server search results (books, then first books of matching series) and downloads
+  private suspend fun findSearchMatch(query: String): SearchMatcher.Candidate? {
+    val candidates = mutableListOf<SearchMatcher.Candidate>()
+
+    val serverConnectionConfig =
+            DeviceManager.getServerConnectionConfig(DeviceManager.deviceData.lastServerConnectionConfigId)
+    if (serverConnectionConfig != null && DeviceManager.checkConnectivity(ctx)) {
+      DeviceManager.serverConnectionConfig = serverConnectionConfig
+      val libraries = suspendCancellableCoroutine { cont -> apiHandler.getLibraries { cont.resume(it) } }
+      for (library in libraries) {
+        if (library.mediaType != "book" || library.stats?.numAudioFiles == 0) continue
+        val result = suspendCancellableCoroutine { cont -> apiHandler.getSearchResults(library.id, query) { cont.resume(it) } }
+        result?.book?.map { it.libraryItem }?.filter { it.checkHasTracks() }?.forEach {
+          candidates += SearchMatcher.Candidate(it.id, it.title, it.authorName)
+        }
+        result?.series?.forEach { seriesResult ->
+          seriesResult.books?.firstOrNull { it.checkHasTracks() }?.let {
+            candidates += SearchMatcher.Candidate(it.id, seriesResult.series.title ?: it.title, it.authorName)
+          }
+        }
+      }
+    }
+
+    DeviceManager.dbManager.getLocalLibraryItems("book").forEach {
+      if (it.media.getAudioTracks().isNotEmpty()) {
+        candidates += SearchMatcher.Candidate(it.id, it.title, it.authorName)
+      }
+    }
+
+    return SearchMatcher.pickBest(query, candidates)
   }
 
   private fun handleResumeLast() {
