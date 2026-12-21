@@ -35,6 +35,8 @@ class MediaSessionCallback(var playerNotificationService:PlayerNotificationServi
 
   override fun onPlay() {
     Log.d(tag, "ON PLAY MEDIA SESSION COMPAT")
+    // Play from a controller (Bluetooth AVRCP, watch, system media controls) with nothing loaded
+    if (playerNotificationService.resumeLastSessionIfIdle()) return
     playerNotificationService.play()
   }
 

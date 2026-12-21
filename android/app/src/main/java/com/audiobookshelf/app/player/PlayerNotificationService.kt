@@ -179,20 +179,23 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
   }
 
   private fun handleResumeLast() {
+    // Started with startForegroundService, so every path must enter the foreground
+    // (on Android 12+ stopping or idling without it crashes the app)
     if (currentPlaybackSession != null) {
+      startPlaceholderForeground(currentPlaybackSession?.displayTitle)
       playPause()
       return
     }
 
     val lastPlaybackSession = DeviceManager.deviceData.lastPlaybackSession
+    // Must be in the foreground until the player notification is posted
+    startPlaceholderForeground(lastPlaybackSession?.displayTitle)
+
     if (lastPlaybackSession == null) {
       Log.w(tag, "handleResumeLast: No last playback session to resume")
-      stopSelf()
+      cancelResumeLast()
       return
     }
-
-    // Must be in the foreground until the player notification is posted
-    startPlaceholderForeground(lastPlaybackSession.displayTitle)
 
     val playbackRate = mediaManager.getSavedPlaybackRate()
 
