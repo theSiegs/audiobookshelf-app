@@ -202,8 +202,8 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
                       intent.getStringExtra(PlaybackControlRequest.EXTRA_LIBRARY_ITEM_ID),
                       intent.getStringExtra(PlaybackControlRequest.EXTRA_EPISODE_ID)
               )
+      // The rest are sent with startService, only while the service runs
       PlaybackControlRequest.ACTION_PAUSE -> {
-        // Sent with startService, only while the service runs
         if (currentPlaybackSession != null) pause()
       }
       ACTION_PLAY_FROM_SEARCH ->
@@ -211,6 +211,31 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
                       intent.getStringExtra(EXTRA_SEARCH_TITLE)?.takeIf { it.isNotBlank() }
                               ?: intent.getStringExtra(EXTRA_SEARCH_QUERY)
               )
+      PlaybackControlRequest.ACTION_NEXT_CHAPTER -> skipToChapter(next = true)
+      PlaybackControlRequest.ACTION_PREVIOUS_CHAPTER -> skipToChapter(next = false)
+      PlaybackControlRequest.ACTION_SET_SLEEP_TIMER -> {
+        currentPlaybackSession?.let { session ->
+          val endOfChapter = intent.getBooleanExtra(PlaybackControlRequest.EXTRA_END_OF_CHAPTER, false)
+          val minutes = intent.getIntExtra(PlaybackControlRequest.EXTRA_MINUTES, 0)
+          if (endOfChapter || minutes in 1..PlaybackControlRequest.MAX_SLEEP_MINUTES) {
+            sleepTimerManager.setManualSleepTimer(session.id, minutes * 60_000L, endOfChapter)
+          }
+        }
+      }
+      PlaybackControlRequest.ACTION_CANCEL_SLEEP_TIMER -> {
+        if (currentPlaybackSession != null) sleepTimerManager.cancelSleepTimer()
+      }
+      PlaybackControlRequest.ACTION_SET_SPEED -> {
+        val speed = intent.getFloatExtra(PlaybackControlRequest.EXTRA_SPEED, 0f)
+        if (currentPlaybackSession != null &&
+                        speed >= PlaybackControlRequest.MIN_SPEED &&
+                        speed <= PlaybackControlRequest.MAX_SPEED
+        ) {
+          mediaManager.setSavedPlaybackRate(speed)
+          setPlaybackSpeed(speed)
+          clientEventEmitter?.onPlaybackSpeedChanged(speed)
+        }
+      }
     }
 
     return START_STICKY
@@ -1439,6 +1464,33 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
   fun skipToNext() {
     currentPlayer.seekToNext()
+  }
+
+  /**
+   * Seeks to the next chapter's start, or (for previous) to the current chapter's start, or the
+   * previous chapter's when within the first 3 seconds. Without chapters, moves between audio files.
+   */
+  fun skipToChapter(next: Boolean) {
+    val session = currentPlaybackSession ?: return
+    if (session.chapters.isEmpty()) {
+      if (next) skipToNext() else skipToPrevious()
+      return
+    }
+    val position = getCurrentTime()
+    val target =
+            if (next) {
+              session.chapters.firstOrNull { it.startMs > position + 500L }?.startMs ?: return
+            } else {
+              val current = session.chapters.lastOrNull { it.startMs <= position }
+              if (current == null) {
+                0L
+              } else if (position - current.startMs > 3000L) {
+                current.startMs
+              } else {
+                session.chapters.lastOrNull { it.startMs < current.startMs }?.startMs ?: current.startMs
+              }
+            }
+    seekPlayer(target)
   }
 
   fun jumpForward() {

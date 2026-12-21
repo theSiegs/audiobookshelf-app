@@ -49,3 +49,44 @@ class PlaybackControlRequestTest {
     assertEquals(PlaybackControlRequest(Command.PAUSE), PlaybackControlRequest.parse(PlaybackControlRequest.ACTION_PAUSE, "li_1", "ep_1"))
   }
 }
+
+class PlaybackControlRequestCommandsTest {
+  private fun parse(action: String, vararg extras: Pair<String, Any?>) =
+    PlaybackControlRequest.parse("com.audiobookshelf.app.action.$action", mapOf(*extras))
+
+  @Test
+  fun chapterAndCancelCommands() {
+    assertEquals(Command.NEXT_CHAPTER, parse("NEXT_CHAPTER")?.command)
+    assertEquals(Command.PREVIOUS_CHAPTER, parse("PREVIOUS_CHAPTER")?.command)
+    assertEquals(Command.CANCEL_SLEEP_TIMER, parse("CANCEL_SLEEP_TIMER")?.command)
+  }
+
+  @Test
+  fun sleepTimer() {
+    assertEquals(PlaybackControlRequest(Command.SET_SLEEP_TIMER, sleepTimerMinutes = 30), parse("SET_SLEEP_TIMER", "minutes" to 30))
+    assertEquals(30, parse("SET_SLEEP_TIMER", "minutes" to " 30 ")?.sleepTimerMinutes)
+    assertEquals(true, parse("SET_SLEEP_TIMER", "endOfChapter" to "true")?.sleepTimerEndOfChapter)
+    assertEquals(true, parse("SET_SLEEP_TIMER", "endOfChapter" to true, "minutes" to 5)?.sleepTimerEndOfChapter)
+    assertNull(parse("SET_SLEEP_TIMER"))
+    assertNull(parse("SET_SLEEP_TIMER", "minutes" to 0))
+    assertNull(parse("SET_SLEEP_TIMER", "minutes" to 721))
+    assertNull(parse("SET_SLEEP_TIMER", "minutes" to "soon"))
+    assertNull(parse("SET_SLEEP_TIMER", "minutes" to 2.5))
+  }
+
+  @Test
+  fun speed() {
+    assertEquals(1.5f, parse("SET_SPEED", "speed" to 1.5f)?.speed)
+    assertEquals(1.25f, parse("SET_SPEED", "speed" to "1.25")?.speed)
+    assertEquals(2.0f, parse("SET_SPEED", "speed" to 2.0)?.speed)
+    assertNull(parse("SET_SPEED"))
+    assertNull(parse("SET_SPEED", "speed" to 0.25f))
+    assertNull(parse("SET_SPEED", "speed" to 3.5f))
+    assertNull(parse("SET_SPEED", "speed" to "NaN"))
+  }
+
+  @Test
+  fun onlyPlayStartsPlayback() {
+    assertEquals(listOf(Command.PLAY, Command.PLAY_PAUSE), Command.values().filter { it.startsPlayback })
+  }
+}
