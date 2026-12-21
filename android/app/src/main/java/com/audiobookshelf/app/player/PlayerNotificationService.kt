@@ -171,11 +171,38 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     isStarted = true
     Log.d(tag, "onStartCommand $startId action=${intent?.action}")
 
-    if (intent?.action == ACTION_RESUME_LAST) {
-      handleResumeLast()
+    when (intent?.action) {
+      ACTION_RESUME_LAST, PlaybackControlRequest.ACTION_PLAY_PAUSE -> handleResumeLast()
+      PlaybackControlRequest.ACTION_PLAY ->
+              handlePlayRequest(
+                      intent.getStringExtra(PlaybackControlRequest.EXTRA_LIBRARY_ITEM_ID),
+                      intent.getStringExtra(PlaybackControlRequest.EXTRA_EPISODE_ID)
+              )
+      PlaybackControlRequest.ACTION_PAUSE -> {
+        // Sent with startService, only while the service runs
+        if (currentPlaybackSession != null) pause()
+      }
     }
 
     return START_STICKY
+  }
+
+  // From PlaybackControlActivity, started with startForegroundService
+  private fun handlePlayRequest(libraryItemId: String?, episodeId: String?) {
+    if (libraryItemId == null) {
+      if (currentPlaybackSession != null) {
+        startPlaceholderForeground(currentPlaybackSession?.displayTitle)
+        play()
+      } else {
+        handleResumeLast()
+      }
+      return
+    }
+
+    startPlaceholderForeground(currentPlaybackSession?.displayTitle)
+    playItemNatively(libraryItemId, episodeId) { played ->
+      if (!played && currentPlaybackSession == null) cancelResumeLast()
+    }
   }
 
   private fun handleResumeLast() {

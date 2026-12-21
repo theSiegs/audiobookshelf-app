@@ -14,10 +14,14 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.webkit.WebView
 import androidx.core.app.ActivityCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.core.view.updateLayoutParams
 import com.anggrayudi.storage.SimpleStorage
 import com.anggrayudi.storage.SimpleStorageHelper
 import com.audiobookshelf.app.managers.DbManager
+import com.audiobookshelf.app.player.PlaybackControlRequest
 import com.audiobookshelf.app.player.PlayerNotificationService
 import com.audiobookshelf.app.plugins.AbsAudioPlayer
 import com.audiobookshelf.app.plugins.AbsDatabase
@@ -96,6 +100,24 @@ class MainActivity : BridgeActivity() {
     }
 
     requestNeededPermissions()
+    publishResumeShortcut()
+  }
+
+  // Long-press launcher shortcut that resumes the last book without opening the app
+  private fun publishResumeShortcut() {
+    try {
+      val intent = Intent(this, PlaybackControlActivity::class.java)
+        .setAction(PlaybackControlRequest.ACTION_PLAY)
+      val shortcut = ShortcutInfoCompat.Builder(this, "resume_last")
+        .setShortLabel(getString(R.string.shortcut_resume_short))
+        .setLongLabel(getString(R.string.shortcut_resume_long))
+        .setIcon(IconCompat.createWithResource(this, R.drawable.shortcut_resume))
+        .setIntent(intent)
+        .build()
+      ShortcutManagerCompat.pushDynamicShortcut(this, shortcut)
+    } catch (e: Exception) {
+      Log.e(tag, "Could not publish resume shortcut: ${e.message}")
+    }
   }
 
   private fun requestNeededPermissions() {
