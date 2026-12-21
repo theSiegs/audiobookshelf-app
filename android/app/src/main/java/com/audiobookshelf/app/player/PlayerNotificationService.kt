@@ -171,11 +171,38 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     isStarted = true
     Log.d(tag, "onStartCommand $startId action=${intent?.action}")
 
-    if (intent?.action == ACTION_RESUME_LAST) {
-      handleResumeLast()
+    when (intent?.action) {
+      ACTION_RESUME_LAST, PlaybackControlRequest.ACTION_PLAY_PAUSE -> handleResumeLast()
+      PlaybackControlRequest.ACTION_PLAY ->
+              handlePlayRequest(
+                      intent.getStringExtra(PlaybackControlRequest.EXTRA_LIBRARY_ITEM_ID),
+                      intent.getStringExtra(PlaybackControlRequest.EXTRA_EPISODE_ID)
+              )
+      PlaybackControlRequest.ACTION_PAUSE -> {
+        // Sent with startService, only while the service runs
+        if (currentPlaybackSession != null) pause()
+      }
     }
 
     return START_STICKY
+  }
+
+  // From PlaybackControlActivity, started with startForegroundService
+  private fun handlePlayRequest(libraryItemId: String?, episodeId: String?) {
+    if (libraryItemId == null) {
+      if (currentPlaybackSession != null) {
+        startPlaceholderForeground(currentPlaybackSession?.displayTitle)
+        play()
+      } else {
+        handleResumeLast()
+      }
+      return
+    }
+
+    startPlaceholderForeground(currentPlaybackSession?.displayTitle)
+    playItemNatively(libraryItemId, episodeId) { played ->
+      if (!played && currentPlaybackSession == null) cancelResumeLast()
+    }
   }
 
   private fun handleResumeLast() {
@@ -315,6 +342,82 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     } catch (e: Exception) {
       Log.e(tag, "resumeLastSessionIfIdle: Could not start service ${e.message}")
       false
+    }
+  }
+
+  /**
+   * Plays a library item from the service alone, without the web UI: a server item id
+   * (on the current server) or a local item id. A download of a server item is preferred.
+   * Whatever is playing is stopped and synced first. [cb] gets false when nothing could play.
+   */
+  fun playItemNatively(libraryItemId: String, episodeId: String?, cb: (Boolean) -> Unit = {}) {
+    val episodeIdOrNull = episodeId?.takeIf { it.isNotEmpty() }
+    val playbackRate = mediaManager.getSavedPlaybackRate()
+
+    // Already loaded: just play
+    currentPlaybackSession?.let { session ->
+      val sameItem = session.libraryItemId == libraryItemId || session.localLibraryItem?.id == libraryItemId
+      val sameEpisode = episodeIdOrNull == null || session.episodeId == episodeIdOrNull || session.localEpisodeId == episodeIdOrNull
+      if (sameItem && sameEpisode) {
+        play()
+        cb(true)
+        return
+      }
+    }
+
+    val isLocalId = libraryItemId.startsWith("local")
+    val localLibraryItem =
+            if (isLocalId) DeviceManager.dbManager.getLocalLibraryItem(libraryItemId)
+            else DeviceManager.dbManager.getLocalLibraryItemByLId(libraryItemId)
+    val localEpisode =
+            episodeIdOrNull?.let { epId ->
+              (localLibraryItem?.media as? Podcast)?.episodes?.find { it.id == epId || it.serverEpisodeId == epId }
+            }
+    if (localLibraryItem != null &&
+                    (episodeIdOrNull == null || localEpisode != null) &&
+                    localLibraryItem.hasTracks(ctx, localEpisode)
+    ) {
+      val playbackSession = localLibraryItem.getPlaybackSession(localEpisode, getDeviceInfo())
+      Log.i(tag, "playItemNatively: Playing local item \"${playbackSession.displayTitle}\"")
+      stopProgressSyncThen { preparePlayer(playbackSession, true, playbackRate) }
+      cb(true)
+      return
+    }
+
+    val serverConnectionConfig =
+            DeviceManager.getServerConnectionConfig(DeviceManager.deviceData.lastServerConnectionConfigId)
+    if (isLocalId || serverConnectionConfig == null) {
+      Log.w(tag, "playItemNatively: $libraryItemId is not downloaded and there is no current server")
+      cb(false)
+      return
+    }
+
+    DeviceManager.serverConnectionConfig = serverConnectionConfig
+    val playItemRequestPayload = getPlayItemRequestPayload(false)
+    stopProgressSyncThen {
+      apiHandler.playLibraryItem(libraryItemId, episodeIdOrNull ?: "", playItemRequestPayload) { playbackSession ->
+        Handler(Looper.getMainLooper()).post {
+          if (playbackSession == null) {
+            Log.e(tag, "playItemNatively: Server play request failed for $libraryItemId")
+            cb(false)
+          } else {
+            Log.i(tag, "playItemNatively: Playing server item \"${playbackSession.displayTitle}\"")
+            PlayerListener.lazyIsPlaying = false
+            preparePlayer(playbackSession, true, playbackRate)
+            cb(true)
+          }
+        }
+      }
+    }
+  }
+
+  // Stop (and sync) the current listening session before preparing another
+  private fun stopProgressSyncThen(next: () -> Unit) {
+    if (mediaProgressSyncer.listeningTimerRunning) {
+      mediaProgressSyncer.stop { Handler(Looper.getMainLooper()).post { next() } }
+    } else {
+      mediaProgressSyncer.reset()
+      next()
     }
   }
 

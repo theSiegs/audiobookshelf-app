@@ -84,6 +84,24 @@
             </intent-filter>
         </activity>
 
+        <!-- Playback commands from other apps (Tasker, Home Assistant, shortcuts): play, pause,
+             play/pause and play-item only. Starts no UI. -->
+        <activity
+            android:name=".PlaybackControlActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="com.audiobookshelf.app.action.PLAY" />
+                <action android:name="com.audiobookshelf.app.action.PAUSE" />
+                <action android:name="com.audiobookshelf.app.action.PLAY_PAUSE" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <receiver android:name="androidx.media.session.MediaButtonReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
