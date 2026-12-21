@@ -117,6 +117,17 @@ class PlayerListener(var playerNotificationService:PlayerNotificationService) : 
   override fun onEvents(player: Player, events: Player.Events) {
     Log.d(tag, "onEvents ${playerNotificationService.getMediaPlayer()} | ${events.size()}")
 
+    // Keep the now-playing info other apps read (chapter, book position, speed) current
+    if (events.containsAny(
+        Player.EVENT_POSITION_DISCONTINUITY,
+        Player.EVENT_MEDIA_ITEM_TRANSITION,
+        Player.EVENT_IS_PLAYING_CHANGED,
+        Player.EVENT_PLAYBACK_STATE_CHANGED,
+        Player.EVENT_PLAYBACK_PARAMETERS_CHANGED
+      )) {
+      playerNotificationService.updateNowPlayingInfo()
+    }
+
     if (events.contains(Player.EVENT_POSITION_DISCONTINUITY)) {
       Log.d(tag, "EVENT_POSITION_DISCONTINUITY")
     }

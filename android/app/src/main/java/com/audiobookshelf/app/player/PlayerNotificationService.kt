@@ -197,6 +197,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     }
 
     Log.d(tag, "onDestroy")
+    nowPlayingHandler.removeCallbacks(nowPlayingChapterEnd)
     isStarted = false
     isClosed = true
     DeviceManager.widgetUpdater?.onPlayerChanged(this)
@@ -308,7 +309,8 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     // player's own state on media item transitions/timeline changes, dropping the cover art
     // bitmap that PlaybackSession.resolveCoverBitmapAsync resolves separately.
     mediaSessionConnector.setMediaMetadataProvider { _ ->
-      currentPlaybackSession?.getMediaMetadataCompat(ctx) ?: MediaMetadataCompat.Builder().build()
+      currentPlaybackSession?.let { withNowPlayingMetadata(it.getMediaMetadataCompat(ctx)) }
+              ?: MediaMetadataCompat.Builder().build()
     }
     val queueNavigator: TimelineQueueNavigator =
             object : TimelineQueueNavigator(mediaSession) {
@@ -563,6 +565,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
       currentPlayer.setPlaybackSpeed(playbackRateToUse)
 
       currentPlayer.prepare()
+      updateNowPlayingInfo()
     } else if (castPlayer != null) {
       val currentTrackIndex = playbackSession.getCurrentTrackIndex()
       val currentTrackTime = playbackSession.getCurrentTrackTimeMs()
@@ -818,6 +821,84 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     return currentPlaybackSession?.totalDurationMs ?: 0L
   }
 
+  //
+  // NOW PLAYING INFO for other apps (see NowPlayingInfo)
+  //
+  private var lastNowPlayingInfo: NowPlayingInfo? = null
+  private val nowPlayingHandler = Handler(Looper.getMainLooper())
+  private val nowPlayingChapterEnd = Runnable { updateNowPlayingInfo() }
+
+  private fun buildNowPlayingInfo(): NowPlayingInfo? {
+    val session = currentPlaybackSession ?: return null
+    val position = getCurrentTime()
+    val chapterIndex = NowPlayingInfo.chapterIndexAt(session.chapters.map { it.startMs to it.endMs }, position)
+    val chapter = chapterIndex?.let { session.chapters[it] }
+    return NowPlayingInfo(
+            libraryItemId = session.libraryItemId ?: session.localLibraryItem?.id,
+            episodeId = session.episodeId ?: session.localEpisodeId,
+            chapterIndex = chapterIndex,
+            chapterCount = session.chapters.size,
+            chapterTitle = chapter?.title,
+            chapterStartMs = chapter?.startMs,
+            chapterEndMs = chapter?.endMs,
+            bookDurationMs = session.totalDurationMs,
+            bookPositionMs = position,
+            trackStartOffsetMs = getCurrentTrackStartOffsetMs(),
+            playbackSpeed = currentPlayer.playbackParameters.speed,
+            sleepTimerActive = sleepTimerManager.isSleepTimerRunning(),
+            sleepTimerRemainingMs = sleepTimerManager.getSleepTimerRemainingMs(),
+            sleepTimerEndOfChapter = sleepTimerManager.isEndOfChapterSleepTimer()
+    )
+  }
+
+  private fun withNowPlayingMetadata(base: MediaMetadataCompat): MediaMetadataCompat {
+    val info = lastNowPlayingInfo ?: buildNowPlayingInfo() ?: return base
+    val builder = MediaMetadataCompat.Builder(base)
+    if (info.chapterCount > 0) {
+      builder.putLong(MediaMetadataCompat.METADATA_KEY_NUM_TRACKS, info.chapterCount.toLong())
+      info.chapterIndex?.let { builder.putLong(MediaMetadataCompat.METADATA_KEY_TRACK_NUMBER, it + 1L) }
+    }
+    info.libraryItemId?.let { builder.putString(NowPlayingInfo.META_LIBRARY_ITEM_ID, it) }
+    info.episodeId?.let { builder.putString(NowPlayingInfo.META_EPISODE_ID, it) }
+    info.chapterTitle?.let { builder.putString(NowPlayingInfo.META_CHAPTER_TITLE, it) }
+    return builder.build()
+  }
+
+  /**
+   * Publishes chapter, book position, speed and sleep timer on the media session (extras, and
+   * metadata when the chapter changes), and wakes up again at the end of the current chapter.
+   */
+  fun updateNowPlayingInfo() {
+    if (!this::mediaSession.isInitialized) return
+    nowPlayingHandler.removeCallbacks(nowPlayingChapterEnd)
+
+    val info = buildNowPlayingInfo()
+    val last = lastNowPlayingInfo
+    if (info == null) {
+      if (last != null) {
+        lastNowPlayingInfo = null
+        mediaSession.setExtras(Bundle())
+      }
+      return
+    }
+
+    val chapterChanged =
+            last == null ||
+                    last.chapterIndex != info.chapterIndex ||
+                    last.libraryItemId != info.libraryItemId ||
+                    last.episodeId != info.episodeId
+    lastNowPlayingInfo = info
+    mediaSession.setExtras(info.toExtras(SystemClock.elapsedRealtime()))
+    if (chapterChanged) mediaSessionConnector.invalidateMediaSessionMetadata()
+
+    val chapterEnd = info.chapterEndMs
+    if (chapterEnd != null && currentPlayer.isPlaying) {
+      val speed = if (info.playbackSpeed > 0.1f) info.playbackSpeed else 1f
+      val delayMs = ((chapterEnd - info.bookPositionMs) / speed).toLong() + 250L
+      nowPlayingHandler.postDelayed(nowPlayingChapterEnd, delayMs.coerceAtLeast(500L))
+    }
+  }
+
   fun getCurrentPlaybackSessionCopy(): PlaybackSession? {
     return currentPlaybackSession?.clone()
   }
@@ -1061,6 +1142,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     }
 
     currentPlaybackSession = null
+    updateNowPlayingInfo()
     mediaProgressSyncer.reset()
     clientEventEmitter?.onPlaybackClosed()
 
