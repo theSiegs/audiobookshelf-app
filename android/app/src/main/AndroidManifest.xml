@@ -84,8 +84,8 @@
             </intent-filter>
         </activity>
 
-        <!-- Playback commands from other apps (Tasker, Home Assistant, shortcuts): play, pause,
-             play/pause and play-item only. Starts no UI. -->
+        <!-- Playback commands from other apps (Tasker, Home Assistant, shortcuts): play (item),
+             pause, play/pause, chapter skip, sleep timer and speed only. Starts no UI. -->
         <activity
             android:name=".PlaybackControlActivity"
             android:exported="true"
@@ -97,6 +97,11 @@
                 <action android:name="com.audiobookshelf.app.action.PLAY" />
                 <action android:name="com.audiobookshelf.app.action.PAUSE" />
                 <action android:name="com.audiobookshelf.app.action.PLAY_PAUSE" />
+                <action android:name="com.audiobookshelf.app.action.NEXT_CHAPTER" />
+                <action android:name="com.audiobookshelf.app.action.PREVIOUS_CHAPTER" />
+                <action android:name="com.audiobookshelf.app.action.SET_SLEEP_TIMER" />
+                <action android:name="com.audiobookshelf.app.action.CANCEL_SLEEP_TIMER" />
+                <action android:name="com.audiobookshelf.app.action.SET_SPEED" />
 
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>

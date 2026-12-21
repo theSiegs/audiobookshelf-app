@@ -34,26 +34,41 @@ class PlaybackControlActivity : Activity() {
 
   private fun handle(intent: Intent?) {
     if (intent == null) return
-    val request = PlaybackControlRequest.parse(
-      intent.action,
-      intent.getStringExtra(PlaybackControlRequest.EXTRA_LIBRARY_ITEM_ID),
-      intent.getStringExtra(PlaybackControlRequest.EXTRA_EPISODE_ID)
-    )
+    val request = PlaybackControlRequest.parse(intent.action, readExtras(intent))
     if (request == null) {
       Log.w(tag, "Ignoring invalid playback command ${intent.action}")
       return
     }
-    Log.i(tag, "Playback command ${request.command} item=${request.libraryItemId} episode=${request.episodeId}")
+    Log.i(tag, "Playback command $request")
 
     val serviceIntent = Intent(this, PlayerNotificationService::class.java).setAction(intent.action)
     request.libraryItemId?.let { serviceIntent.putExtra(PlaybackControlRequest.EXTRA_LIBRARY_ITEM_ID, it) }
     request.episodeId?.let { serviceIntent.putExtra(PlaybackControlRequest.EXTRA_EPISODE_ID, it) }
+    request.sleepTimerMinutes?.let { serviceIntent.putExtra(PlaybackControlRequest.EXTRA_MINUTES, it) }
+    if (request.sleepTimerEndOfChapter) serviceIntent.putExtra(PlaybackControlRequest.EXTRA_END_OF_CHAPTER, true)
+    request.speed?.let { serviceIntent.putExtra(PlaybackControlRequest.EXTRA_SPEED, it) }
 
-    if (request.command == PlaybackControlRequest.Command.PAUSE) {
-      // Nothing to pause unless the player service is running
-      if (PlayerNotificationService.isStarted) startService(serviceIntent)
-    } else {
+    if (request.command.startsPlayback) {
       ContextCompat.startForegroundService(this, serviceIntent)
+    } else if (PlayerNotificationService.isStarted) {
+      // Everything else only acts on a running player
+      startService(serviceIntent)
+    }
+  }
+
+  // Only the known keys, read defensively (a malformed parcel throws on access)
+  private fun readExtras(intent: Intent): Map<String, Any?> {
+    val extras = intent.extras ?: return emptyMap()
+    val keys = listOf(
+      PlaybackControlRequest.EXTRA_LIBRARY_ITEM_ID,
+      PlaybackControlRequest.EXTRA_EPISODE_ID,
+      PlaybackControlRequest.EXTRA_MINUTES,
+      PlaybackControlRequest.EXTRA_END_OF_CHAPTER,
+      PlaybackControlRequest.EXTRA_SPEED
+    )
+    return keys.associateWith {
+      @Suppress("DEPRECATION")
+      extras.get(it)
     }
   }
 }
