@@ -1130,6 +1130,8 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
           mutableListOf(
                   "com.audiobookshelf.app",
                   "com.audiobookshelf.app.debug",
+                  "com.thesiegs.audiobookshelf", // theSiegs fork package
+                  "com.thesiegs.audiobookshelf.debug",
                   ANDROID_AUTO_PKG_NAME,
                   ANDROID_AUTO_SIMULATOR_PKG_NAME,
                   ANDROID_WEARABLE_PKG_NAME,

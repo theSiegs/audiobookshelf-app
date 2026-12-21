@@ -4,6 +4,29 @@ plugins {
   id 'kotlin-kapt'
 }
 
+// theSiegs fork: release signing key kept outside the repository. android/keystore.properties
+// (git-ignored) holds storeFile, storePassword, keyAlias and keyPassword, or a single
+// signingPropertiesFile=<path> line pointing at a file that does.
+def keystorePropertiesFile = rootProject.file("keystore.properties")
+def keystoreProperties = new Properties()
+if (keystorePropertiesFile.exists()) {
+  keystorePropertiesFile.withReader('UTF-8') { keystoreProperties.load(it) }
+  def pointer = keystoreProperties['signingPropertiesFile']
+  if (pointer) {
+    def signingFile = new File(pointer.toString())
+    if (!signingFile.isFile()) throw new GradleException("keystore.properties: signingPropertiesFile not found")
+    keystoreProperties = new Properties()
+    signingFile.withReader('UTF-8') { keystoreProperties.load(it) }
+    // A Windows path in a properties file loses its backslashes; fall back to the raw line
+    def rawLine = signingFile.readLines('UTF-8').find { it.trim().startsWith('storeFile=') }
+    def raw = rawLine != null ? rawLine.trim().substring('storeFile='.length()).trim() : null
+    def storeFile = keystoreProperties['storeFile']
+    if (storeFile != null && !new File(storeFile.toString()).isFile() && raw != null && new File(raw).isFile()) {
+      keystoreProperties['storeFile'] = raw
+    }
+  }
+}
+
 kotlin {
   kotlinDaemonJvmArgs = [
     "-Dfile.encoding=UTF-8",
@@ -33,7 +56,8 @@ android {
   }
   compileSdk rootProject.ext.compileSdkVersion
   defaultConfig {
-    applicationId "com.audiobookshelf.app"
+    // theSiegs fork: own package so it installs beside the store app
+    applicationId "com.thesiegs.audiobookshelf"
     minSdkVersion rootProject.ext.minSdkVersion
     targetSdkVersion rootProject.ext.targetSdkVersion
     versionCode 121
@@ -48,6 +72,16 @@ android {
       ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
     }
   }
+  signingConfigs {
+    if (keystoreProperties['storeFile']) {
+      house {
+        storeFile file(keystoreProperties['storeFile'])
+        storePassword keystoreProperties['storePassword']
+        keyAlias keystoreProperties['keyAlias']
+        keyPassword keystoreProperties['keyPassword']
+      }
+    }
+  }
   buildTypes {
     debug {
       applicationIdSuffix ".debug"
@@ -56,6 +90,7 @@ android {
       proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
     }
     release {
+      if (signingConfigs.findByName('house') != null) signingConfig signingConfigs.house
       minifyEnabled false
       proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
     }

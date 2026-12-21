@@ -94,3 +94,8 @@ capacitor-cordova-android-plugins
 
 # Copied web assets
 app/src/main/assets/public
+
+# theSiegs fork: release signing settings (never commit)
+keystore.properties
+*.jks
+*.keystore
