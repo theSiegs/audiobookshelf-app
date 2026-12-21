@@ -57,6 +57,10 @@ import java.util.*
 import kotlin.concurrent.schedule
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import com.bumptech.glide.Glide
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -122,6 +126,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
   private var channelName = "Audiobookshelf Channel"
 
   var currentPlaybackSession: PlaybackSession? = null
+  private var isResumeRequestPending = false
   private var initialPlaybackRate: Float? = null
 
   private val metadataScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
@@ -172,7 +177,11 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     Log.d(tag, "onStartCommand $startId action=${intent?.action}")
 
     when (intent?.action) {
-      ACTION_RESUME_LAST, PlaybackControlRequest.ACTION_PLAY_PAUSE -> handleResumeLast()
+      ACTION_RESUME_LAST -> {
+        isResumeRequestPending = false
+        handleResumeLast()
+      }
+      PlaybackControlRequest.ACTION_PLAY_PAUSE -> handleResumeLast()
       PlaybackControlRequest.ACTION_PLAY ->
               handlePlayRequest(
                       intent.getStringExtra(PlaybackControlRequest.EXTRA_LIBRARY_ITEM_ID),
@@ -334,10 +343,13 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
   // Media buttons only bind the service briefly, so start it to resume when nothing is loaded
   fun resumeLastSessionIfIdle(): Boolean {
     if (currentPlaybackSession != null || DeviceManager.deviceData.lastPlaybackSession == null) return false
+    // Prepare and play often arrive together (media resumption); one resume is enough
+    if (isResumeRequestPending) return true
 
     return try {
       val intent = Intent(ctx, PlayerNotificationService::class.java).setAction(ACTION_RESUME_LAST)
       ContextCompat.startForegroundService(ctx, intent)
+      isResumeRequestPending = true
       true
     } catch (e: Exception) {
       Log.e(tag, "resumeLastSessionIfIdle: Could not start service ${e.message}")
@@ -1405,7 +1417,8 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
                   ANDROID_AUTO_SIMULATOR_PKG_NAME,
                   ANDROID_WEARABLE_PKG_NAME,
                   ANDROID_GSEARCH_PKG_NAME,
-                  ANDROID_AUTOMOTIVE_PKG_NAME
+                  ANDROID_AUTOMOTIVE_PKG_NAME,
+                  SYSTEM_UI_PKG_NAME // Media resumption (recent root only, see onGetRoot)
           )
 
   private val AUTO_MEDIA_ROOT = "/"
@@ -1413,6 +1426,8 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
   private val RECENTLY_ROOT = "__RECENTLY__"
   private val DOWNLOADS_ROOT = "__DOWNLOADS__"
   private val CONTINUE_ROOT = "__CONTINUE__"
+  // Android 11+ media resumption: the last played item, for the media controls after a restart
+  private val RECENT_ROOT = "__RECENT__"
   private lateinit var browseTree: BrowseTree
   private val browseTreeInitListeners = mutableListOf<() -> Unit>()
 
@@ -1452,8 +1467,18 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
           rootHints: Bundle?
   ): BrowserRoot? {
     // Verify that the specified package is allowed to access your content
-    return if (!isValid(clientPackageName, clientUid)) {
+    if (rootHints?.getBoolean(BrowserRoot.EXTRA_RECENT) == true && isValid(clientPackageName, clientUid)) {
+      // Media resumption asks only for the most recent item; no root when there is none
+      AbsLogger.info(tag, "onGetRoot: Recent root for $clientPackageName")
+      if (DeviceManager.deviceData.lastPlaybackSession == null) return null
+      val extras = Bundle()
+      extras.putBoolean(BrowserRoot.EXTRA_RECENT, true)
+      return BrowserRoot(RECENT_ROOT, extras)
+    }
+
+    return if (!isValid(clientPackageName, clientUid) || clientPackageName == SYSTEM_UI_PKG_NAME) {
       // No further calls will be made to other media browsing methods.
+      // System UI only gets the recent root above.
       null
     } else {
       AbsLogger.info(tag, "onGetRoot: clientPackageName: $clientPackageName, clientUid: $clientUid")
@@ -1489,6 +1514,11 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     AbsLogger.info(tag, "onLoadChildren: parentMediaId: $parentMediaId (${DeviceManager.serverConnectionConfigString})")
 
     result.detach()
+
+    if (parentMediaId == RECENT_ROOT) {
+      loadRecentItem(result)
+      return
+    }
 
     // Prevent crashing if app is restarted while browsing
     if ((parentMediaId != DOWNLOADS_ROOT && parentMediaId != AUTO_MEDIA_ROOT) && !firstLoadDone) {
@@ -2251,6 +2281,56 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     } else {
       Log.d(tag, "Loading podcast episodes for podcast $parentMediaId")
       mediaManager.loadPodcastEpisodeMediaBrowserItems(parentMediaId, ctx) { result.sendResult(it) }
+    }
+  }
+
+  // The last played item as one playable media item, with its cover as a small bitmap
+  // (System UI does not load http artwork itself)
+  private fun loadRecentItem(result: Result<MutableList<MediaBrowserCompat.MediaItem>>) {
+    val lastPlaybackSession = DeviceManager.deviceData.lastPlaybackSession
+    if (lastPlaybackSession == null) {
+      result.sendResult(mutableListOf())
+      return
+    }
+
+    metadataScope.launch {
+      val coverBitmap =
+              withTimeoutOrNull(5000L) {
+                withContext(Dispatchers.IO) {
+                  try {
+                    Glide.with(ctx)
+                            .asBitmap()
+                            .load(lastPlaybackSession.getCoverUri(ctx))
+                            .override(320, 320)
+                            .centerInside()
+                            .submit()
+                            .get()
+                  } catch (e: Exception) {
+                    Log.w(tag, "loadRecentItem: No cover bitmap ${e.message}")
+                    null
+                  }
+                }
+              }
+
+      val mediaId =
+              lastPlaybackSession.libraryItemId
+                      ?: lastPlaybackSession.localLibraryItem?.id
+                      ?: lastPlaybackSession.id
+      val descriptionBuilder =
+              MediaDescriptionCompat.Builder()
+                      .setMediaId(mediaId)
+                      .setTitle(lastPlaybackSession.displayTitle)
+                      .setSubtitle(lastPlaybackSession.displayAuthor)
+      coverBitmap?.let { descriptionBuilder.setIconBitmap(it) }
+
+      result.sendResult(
+              mutableListOf(
+                      MediaBrowserCompat.MediaItem(
+                              descriptionBuilder.build(),
+                              MediaBrowserCompat.MediaItem.FLAG_PLAYABLE
+                      )
+              )
+      )
     }
   }
 
