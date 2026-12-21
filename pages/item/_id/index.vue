@@ -193,6 +193,9 @@ export default {
       } else if (query.noredirect !== '1' && libraryItem?.libraryItemId && libraryItem?.serverAddress === store.getters['user/getServerAddress'] && store.state.socketConnected) {
         const queryParams = new URLSearchParams()
         queryParams.set('localLibraryItemId', libraryItemId)
+        // Keep an item link's action (see utils/itemLink.js)
+        if (query.linkAction) queryParams.set('linkAction', query.linkAction)
+        if (query.episodeId) queryParams.set('episodeId', query.episodeId)
         if (libraryItem.mediaType === 'podcast') {
           // Filter by downloaded when redirecting from the local copy
           queryParams.set('episodefilter', 'downloaded')
@@ -504,6 +507,29 @@ export default {
     moreButtonPress() {
       this.showMoreMenu = true
     },
+    /**
+     * Carries out an item link's action (?linkAction=read|play, see utils/itemLink.js) once,
+     * then drops it from the route so going back does not repeat it.
+     */
+    runLinkAction() {
+      const action = this.$route.query.linkAction
+      if (!action || !this.libraryItem) return
+      const episodeId = this.$route.query.episodeId
+      const query = { ...this.$route.query }
+      delete query.linkAction
+      delete query.episodeId
+      this.$router.replace({ query })
+
+      if (action === 'read') {
+        if (this.showRead) this.readBook()
+      } else if (action === 'play') {
+        if (episodeId) {
+          this.$eventBus.$emit('play-item', { libraryItemId: this.libraryItemId, episodeId })
+        } else if (this.showPlay && !this.playerIsPlaying) {
+          this.play()
+        }
+      }
+    },
     readBook() {
       if (this.localLibraryItem?.media?.ebookFile) {
         // Has local ebook file
@@ -779,11 +805,17 @@ export default {
       }
     }
   },
+  watch: {
+    '$route.query.linkAction'(val) {
+      if (val) this.runLinkAction()
+    }
+  },
   async mounted() {
     if (!this.libraryItem) {
       await this.loadServerLibraryItem()
     }
     this.init()
+    this.runLinkAction()
   },
   beforeDestroy() {
     window.removeEventListener('resize', this.windowResized)
