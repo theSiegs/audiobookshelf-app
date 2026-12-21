@@ -19,6 +19,9 @@ class MediaSessionCallback(var playerNotificationService:PlayerNotificationServi
 
   override fun onPrepare() {
     Log.d(tag, "ON PREPARE MEDIA SESSION COMPAT")
+    // Media resumption (and Android Auto) prepare the last played item, not the first library item
+    if (playerNotificationService.currentPlaybackSession != null) return
+    if (playerNotificationService.resumeLastSessionIfIdle()) return
     playerNotificationService.mediaManager.getFirstItem()?.let { li ->
       playerNotificationService.mediaManager.play(li, null, playerNotificationService.getPlayItemRequestPayload(false)) {
         if (it == null) {
