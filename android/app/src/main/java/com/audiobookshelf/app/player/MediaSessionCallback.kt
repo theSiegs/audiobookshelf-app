@@ -3,6 +3,7 @@ package com.audiobookshelf.app.player
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.*
+import android.provider.MediaStore
 import android.support.v4.media.session.MediaSessionCompat
 import android.util.Log
 import android.view.KeyEvent
@@ -47,17 +48,13 @@ class MediaSessionCallback(var playerNotificationService:PlayerNotificationServi
 
   override fun onPlayFromSearch(query: String?, extras: Bundle?) {
     Log.d(tag, "ON PLAY FROM SEARCH $query")
-    playerNotificationService.mediaManager.getFromSearch(query)?.let { li ->
-      playerNotificationService.mediaManager.play(li, null, playerNotificationService.getPlayItemRequestPayload(false)) {
-        if (it == null) {
-           Log.e(tag, "Failed to play library item")
-        } else {
-          val playbackRate = playerNotificationService.mediaManager.getSavedPlaybackRate()
-          Handler(Looper.getMainLooper()).post {
-            playerNotificationService.preparePlayer(it, true, playbackRate)
-          }
-        }
-      }
+    // Searched on the server in the started service, so it works from a cold start and
+    // without an Android Auto browse first
+    val title = extras?.getString(MediaStore.EXTRA_MEDIA_TITLE)
+    try {
+      PlayerNotificationService.startPlayFromSearch(playerNotificationService, query, title)
+    } catch (e: Exception) {
+      Log.e(tag, "onPlayFromSearch: Could not start service ${e.message}")
     }
   }
 
