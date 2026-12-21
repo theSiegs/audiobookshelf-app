@@ -175,6 +175,22 @@
       </div>
     </template>
 
+    <!-- Apps that may browse the library (media browser), see MediaBrowserAccess.kt -->
+    <template v-if="!isiOS">
+      <p class="uppercase text-xs font-semibold text-fg-muted mb-2 mt-10">{{ $strings.HeaderMediaBrowserApps }}</p>
+      <p class="text-sm text-fg-muted pb-2">{{ $strings.LabelMediaBrowserAppsHelp }}</p>
+      <p v-if="!mediaBrowserApps.length" class="text-sm py-2">{{ $strings.MessageNoMediaBrowserApps }}</p>
+      <div v-for="app in mediaBrowserApps" :key="app.packageName" class="flex items-center py-3" @click="toggleMediaBrowserApp(app)">
+        <div class="w-10 flex justify-center">
+          <ui-toggle-switch :value="app.allowed" :disabled="app.preApproved" @input="toggleMediaBrowserApp(app)" />
+        </div>
+        <div class="pl-4">
+          <p>{{ app.label }}</p>
+          <p class="text-xs text-fg-muted">{{ app.packageName }}</p>
+        </div>
+      </div>
+    </template>
+
     <div v-show="loading" class="w-full h-full absolute top-0 left-0 flex items-center justify-center z-10">
       <ui-loading-indicator />
     </div>
@@ -187,6 +203,7 @@
 
 <script>
 import { Dialog } from '@capacitor/dialog'
+import { AbsMediaBrowserAccess } from '@/plugins/capacitor'
 import jumpLabelMixin from '@/mixins/jumpLabel'
 
 export default {
@@ -195,6 +212,7 @@ export default {
     return {
       loading: false,
       deviceData: null,
+      mediaBrowserApps: [],
       showMoreMenuDialog: false,
       showSleepTimerLengthModal: false,
       showAutoSleepTimerRewindLengthModal: false,
@@ -679,6 +697,21 @@ export default {
       this.$store.commit('setDeviceData', this.deviceData)
       this.setDeviceSettings()
       this.loading = false
+      this.loadMediaBrowserApps()
+    },
+    async loadMediaBrowserApps() {
+      if (this.isiOS) return
+      const result = await AbsMediaBrowserAccess.getApps().catch((error) => {
+        console.error('Failed to get media browser apps', error)
+        return null
+      })
+      this.mediaBrowserApps = result?.apps || []
+    },
+    async toggleMediaBrowserApp(app) {
+      if (app.preApproved) return
+      await this.$hapticsImpact()
+      await AbsMediaBrowserAccess.setAllowed({ packageName: app.packageName, allowed: !app.allowed })
+      this.loadMediaBrowserApps()
     }
   },
   mounted() {

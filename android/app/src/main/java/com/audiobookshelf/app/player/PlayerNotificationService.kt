@@ -1666,9 +1666,11 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
   // Only allowing android auto or similar to access media browser service
   //  normal loading of audiobooks is handled in webview (not natively)
+  //  Other apps the user approved in Settings (or pre-approved in the build) may browse too,
+  //  see MediaBrowserAccess
   private fun isValid(packageName: String, uid: Int): Boolean {
     Log.d(tag, "onGetRoot: Checking package $packageName with uid $uid")
-    if (!VALID_MEDIA_BROWSERS.contains(packageName)) {
+    if (!MediaBrowserAccess.isAllowed(ctx, packageName, uid, VALID_MEDIA_BROWSERS)) {
       Log.d(tag, "onGetRoot: package $packageName not valid for the media browser service")
       return false
     }
@@ -1704,7 +1706,8 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
         forceReloadingAndroidAuto = true
       }
 
-      isAndroidAuto = true
+      // Android Auto and the other built-in clients (not apps approved in Settings)
+      if (VALID_MEDIA_BROWSERS.contains(clientPackageName)) isAndroidAuto = true
 
       val extras = Bundle()
       extras.putBoolean(MediaConstants.BROWSER_SERVICE_EXTRAS_KEY_SEARCH_SUPPORTED, true)
