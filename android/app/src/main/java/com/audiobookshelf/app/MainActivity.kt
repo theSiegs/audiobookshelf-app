@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
@@ -43,6 +44,7 @@ class MainActivity : BridgeActivity() {
 
   public override fun onCreate(savedInstanceState: Bundle?) {
     DbManager.initialize(applicationContext)
+    intent?.let { neverPlayFromBrowser(it) }
 
     registerPlugin(AbsAudioPlayer::class.java)
     registerPlugin(AbsDownloader::class.java)
@@ -109,6 +111,20 @@ class MainActivity : BridgeActivity() {
     }
     if (needed.isNotEmpty()) {
       ActivityCompat.requestPermissions(this, needed.toTypedArray(), REQUEST_PERMISSIONS)
+    }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    neverPlayFromBrowser(intent)
+    super.onNewIntent(intent)
+  }
+
+  // Item links opened from a browser may open an item but not start playback (see ItemLink)
+  private fun neverPlayFromBrowser(intent: Intent) {
+    if (intent.action != Intent.ACTION_VIEW || intent.hasCategory(Intent.CATEGORY_BROWSABLE).not()) return
+    ItemLink.withoutPlay(intent.dataString)?.let {
+      Log.i(tag, "Item link from a browser: not playing")
+      intent.data = Uri.parse(it)
     }
   }
 

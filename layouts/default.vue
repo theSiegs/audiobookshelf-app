@@ -16,7 +16,9 @@
 
 <script>
 import { CapacitorHttp } from '@capacitor/core'
+import { App } from '@capacitor/app'
 import { AbsLogger } from '@/plugins/capacitor'
+import { parseItemLink } from '@/utils/itemLink'
 
 export default {
   data() {
@@ -26,7 +28,9 @@ export default {
       disconnectTime: 0,
       socketDisconnectedTime: 0,
       timeLostFocus: 0,
-      currentLang: null
+      currentLang: null,
+      pendingItemLink: null,
+      lastItemLink: null
     }
   },
   watch: {
@@ -342,6 +346,27 @@ export default {
         this.$eventBus.$emit('device-focus-update', false)
       }
     },
+    /**
+     * audiobookshelf://item/<id>?action=open|read|play opens the item page, which carries out
+     * the action. Waits until startup (server connection) is done.
+     */
+    openItemLink(url) {
+      const link = parseItemLink(url)
+      if (!link) return
+      // A cold start can deliver the same link as launch URL and as url-open
+      const now = Date.now()
+      if (this.lastItemLink?.url === url && now - this.lastItemLink.time < 5000) return
+      if (!this.hasMounted) {
+        this.pendingItemLink = url
+        return
+      }
+      this.pendingItemLink = null
+      this.lastItemLink = { url, time: now }
+      AbsLogger.info({ tag: 'default', message: `openItemLink: ${link.action} ${link.libraryItemId}` })
+      const query = { linkAction: link.action }
+      if (link.episodeId) query.episodeId = link.episodeId
+      this.$router.push({ path: `/item/${link.libraryItemId}`, query }).catch(() => {})
+    },
     changeLanguage(code) {
       console.log('Changed lang', code)
       this.currentLang = code
@@ -350,6 +375,7 @@ export default {
   },
   async mounted() {
     this.$eventBus.$on('change-lang', this.changeLanguage)
+    this.$eventBus.$on('url-open', this.openItemLink)
     document.addEventListener('visibilitychange', this.visibilityChanged)
 
     this.$socket.on('user_updated', this.userUpdated)
@@ -382,10 +408,18 @@ export default {
 
       AbsLogger.info({ tag: 'default', message: 'mounted: fully initialized' })
       this.$eventBus.$emit('abs-ui-ready')
+
+      // Item link the app was started with (later ones arrive as url-open)
+      const launchUrl = await App.getLaunchUrl().catch(() => null)
+      if (launchUrl?.url) this.openItemLink(launchUrl.url)
+      if (this.pendingItemLink) this.openItemLink(this.pendingItemLink)
+    } else {
+      this.hasMounted = true
     }
   },
   beforeDestroy() {
     this.$eventBus.$off('change-lang', this.changeLanguage)
+    this.$eventBus.$off('url-open', this.openItemLink)
     document.removeEventListener('visibilitychange', this.visibilityChanged)
     this.$socket.off('user_updated', this.userUpdated)
     this.$socket.off('user_media_progress_updated', this.userMediaProgressUpdated)
