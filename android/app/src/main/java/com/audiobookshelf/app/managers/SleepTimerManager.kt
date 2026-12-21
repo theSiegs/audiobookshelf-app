@@ -193,6 +193,7 @@ constructor(private val playerNotificationService: PlayerNotificationService) {
                 }
               }
             }
+    playerNotificationService.updateNowPlayingInfo()
     return true
   }
 
@@ -224,7 +225,20 @@ constructor(private val playerNotificationService: PlayerNotificationService) {
     playerNotificationService.unregisterSensor()
 
     setVolume(1f)
+    playerNotificationService.updateNowPlayingInfo()
   }
+
+  /** Whether a sleep timer is running (for the now-playing info other apps see). */
+  fun isSleepTimerRunning(): Boolean = sleepTimerRunning
+
+  /** Sleep timer time left in milliseconds of real time, or null when none is running. */
+  fun getSleepTimerRemainingMs(): Long? {
+    if (!sleepTimerRunning) return null
+    return getSleepTimerTimeRemainingSeconds(getPlaybackSpeed()) * 1000L
+  }
+
+  /** Whether the running sleep timer stops at the end of the chapter. */
+  fun isEndOfChapterSleepTimer(): Boolean = sleepTimerRunning && sleepTimerEndTime > 0L
 
   /**
    * Gets the sleep timer end time.
@@ -414,6 +428,7 @@ constructor(private val playerNotificationService: PlayerNotificationService) {
             getSleepTimerTimeRemainingSeconds(getPlaybackSpeed()),
             isAutoSleepTimer
     )
+    playerNotificationService.updateNowPlayingInfo()
   }
 
   /**
@@ -443,6 +458,7 @@ constructor(private val playerNotificationService: PlayerNotificationService) {
             getSleepTimerTimeRemainingSeconds(getPlaybackSpeed()),
             isAutoSleepTimer
     )
+    playerNotificationService.updateNowPlayingInfo()
   }
 
   /** Checks whether the auto sleep timer should be set, and set up auto sleep timer if so. */
